@@ -41,6 +41,7 @@ const ADMIN_MENU = [
   {
     title: 'Administração',
     links: [
+      { to: '/utilizadores', label: 'Utilizadores', superOnly: true },
       { to: '/copia-seguranca', label: 'Cópia de segurança' },
       { to: '/rgpd', label: 'Privacidade (RGPD)' },
     ],
@@ -129,7 +130,7 @@ export default function Layout() {
           {menu.map((group, i) => (
             <div key={group.title || i} className="nav-group">
               {group.title && <div className="nav-group-title">{group.title}</div>}
-              {group.links.map((l) => (
+              {group.links.filter((l) => !l.superOnly || me?.role === 'super_admin').map((l) => (
                 <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) => isActive ? 'active' : ''}>
                   {l.label}
                 </NavLink>

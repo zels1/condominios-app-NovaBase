@@ -418,7 +418,7 @@ class Occurrence(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=gen_uuid)
     condominium_id = Column(UUID(as_uuid=False), ForeignKey("condominiums.id"), nullable=False)
     fraction_id = Column(UUID(as_uuid=False), ForeignKey("fractions.id"), nullable=True)  # nulo = zona comum
-    reported_by = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    reported_by = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)  # nulo = pessoa já apagada
     title = Column(String, nullable=False)
     description = Column(Text)
     photo_url = Column(String)

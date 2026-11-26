@@ -414,3 +414,6 @@ strong, b { font-weight: 600; }
 /* Acesso do condómino */
 .access-status { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .7rem .9rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
 .password-shown { font-size: 1.05rem; padding: .25em .6em; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; letter-spacing: .04em; user-select: all; }
+
+/* Utilizadores */
+.condo-checks { display: flex; flex-direction: column; gap: .3rem; max-height: 220px; overflow-y: auto; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: 10px; }

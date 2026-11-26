@@ -17,6 +17,7 @@ import AdminSuppliers from './pages/AdminSuppliers'
 import Maintenance from './pages/Maintenance'
 import Occurrences from './pages/Occurrences'
 import AdminOverview from './pages/AdminOverview'
+import PlatformUsers from './pages/PlatformUsers'
 import Backup from './pages/Backup'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import PrivacySettings from './pages/PrivacySettings'
@@ -75,6 +76,7 @@ export default function App() {
               <Route path="/assembleias" element={<Assemblies />} />
               <Route path="/documentos" element={<Documents />} />
               <Route path="/conta" element={<AccountStatement />} />
+              <Route path="/utilizadores" element={<PlatformUsers />} />
               <Route path="/copia-seguranca" element={<Backup />} />
               <Route path="/rgpd" element={<PrivacySettings />} />
               <Route path="*" element={<Navigate to="/" replace />} />

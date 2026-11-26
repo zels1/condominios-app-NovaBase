@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 // Acesso de um condómino à aplicação: criar a conta de login com palavra-passe,
 // mudar a palavra-passe ou apagar o acesso (a ficha e o histórico ficam).
 
-function generatePassword() {
+export function generatePassword() {
   // sem caracteres que se confundem (0/O, 1/l/I), fácil de ditar
   const letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'
   const digits = '23456789'
@@ -21,8 +21,8 @@ function fmt(dt) {
   return dt ? new Date(dt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : null
 }
 
-export default function OwnerAccess({ condoId, owner, onChanged }) {
-  const base = `/condominiums/${condoId}/owners/${owner.id}`
+export default function OwnerAccess({ condoId, owner, onChanged, basePath, isSelf = false }) {
+  const base = basePath || `/condominiums/${condoId}/owners/${owner.id}`
   const [info, setInfo] = useState(null)
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
@@ -51,6 +51,17 @@ export default function OwnerAccess({ condoId, owner, onChanged }) {
       setPassword(''); setShow(false)
       await load(); await onChanged?.()
     } catch (e2) { setErr(e2.message) }
+    setBusy(false)
+  }
+
+  async function sendInvite() {
+    setBusy(true); setErr(null); setDone(null)
+    try {
+      const r = await api.post(`${base}/invite`)
+      setDone({ text: r.status === 'reset_sent'
+        ? `Esta pessoa já tinha conta: foi enviado para ${owner.email} um email para definir nova palavra-passe.`
+        : `Convite enviado para ${owner.email}: a pessoa escolhe a própria palavra-passe pelo link do email.` })
+    } catch (e) { setErr(e.message) }
     setBusy(false)
   }
 
@@ -116,8 +127,9 @@ export default function OwnerAccess({ condoId, owner, onChanged }) {
         </div>
         <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
           {info.has_account
-            ? <button type="button" className="btn danger small" disabled={busy} onClick={removeAccess}>Apagar acesso</button>
-            : <span />}
+            ? (isSelf ? <span /> : <button type="button" className="btn danger small" disabled={busy} onClick={removeAccess}>Apagar acesso</button>)
+            : <button type="button" className="btn secondary small" disabled={busy} onClick={sendInvite}
+                title="Em vez de definires a palavra-passe, a pessoa recebe um email para a escolher">✉ Enviar convite por email</button>}
           <button className="btn small" disabled={busy}>
             {busy ? 'A guardar…' : info.has_account ? 'Alterar palavra-passe' : 'Criar acesso'}
           </button>

@@ -15,7 +15,7 @@ from .models import Base
 from .routers import (
     condominiums, fractions, budgets, quotas, payments,
     latefees, reminders, suppliers, maintenance, assemblies,
-    documents, dashboard, users, owners, account, maintenance_tasks, charges, backup, legal,
+    documents, dashboard, users, owners, account, maintenance_tasks, charges, backup, legal, platform_users,
 )
 
 app = FastAPI(title="Gestão de Condomínios API", version="1.0.0")
@@ -54,7 +54,7 @@ for router in (
     condominiums.router, fractions.router, budgets.router, quotas.router, payments.router,
     latefees.router, reminders.router, suppliers.router, maintenance.router, assemblies.router,
     documents.router, dashboard.router, dashboard.overview_router, users.router, owners.router,
-    account.router, maintenance_tasks.router, owners.platform_router, charges.router, backup.router, legal.router, legal.me_router,
+    account.router, maintenance_tasks.router, owners.platform_router, charges.router, backup.router, platform_users.router, legal.router, legal.me_router,
 ):
     app.include_router(router)
 
@@ -111,6 +111,7 @@ MIGRATIONS = [
     'ALTER TABLE fractions ADD COLUMN IF NOT EXISTS billing_owner_link_id UUID',
     'CREATE INDEX IF NOT EXISTS ix_quota_fraction_month ON quotas (fraction_id, reference_month)',
     'ALTER TABLE users ADD COLUMN IF NOT EXISTS revoked_auth_id VARCHAR',
+    'ALTER TABLE occurrences ALTER COLUMN reported_by DROP NOT NULL',
 ]
 
 

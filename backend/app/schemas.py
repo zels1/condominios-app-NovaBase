@@ -524,7 +524,7 @@ class OccurrenceOut(ORMBase):
     id: str
     condominium_id: str
     fraction_id: Optional[str] = None
-    reported_by: str
+    reported_by: Optional[str] = None
     title: str
     description: Optional[str] = None
     photo_url: Optional[str] = None
