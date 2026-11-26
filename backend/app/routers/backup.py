@@ -12,14 +12,15 @@ import zipfile
 from datetime import date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from .. import models
 from ..auth import require_admin
 from ..database import get_db
-from ..services.storage import download_file, is_private_ref, StorageError
+from ..services.storage import download_file, is_private_ref, upload_private_file, StorageError
+from ..services import restore as restore_service
 
 router = APIRouter(prefix="/backup", tags=["Cópia de segurança"])
 
@@ -84,14 +85,13 @@ def _collect(db: Session, admin: models.User) -> dict:
     return rows
 
 
-@router.get("")
-def download_backup(include_files: bool = False, db: Session = Depends(get_db), admin: models.User = Depends(require_admin)):
-    rows = _collect(db, admin)
-    now = datetime.now()
-    scope = "plataforma completa" if admin.role == models.UserRole.super_admin else "condomínios geridos por " + (admin.email or "")
-    spool = tempfile.SpooledTemporaryFile(max_size=50 * 1024 * 1024)
+def _scope(admin: models.User) -> str:
+    return "plataforma completa" if admin.role == models.UserRole.super_admin else "condomínios geridos por " + (admin.email or "")
+
+
+def _write_zip(fileobj, rows: dict, admin: models.User, include_files: bool, now: datetime, scope: str):
     files_ok, files_failed, external = 0, [], []
-    with zipfile.ZipFile(spool, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(fileobj, "w", zipfile.ZIP_DEFLATED) as z:
         counts = {}
         for name, data in sorted(rows.items()):
             plain = [{k: _plain(v) for k, v in r.items()} for r in data]
@@ -141,6 +141,15 @@ def download_backup(include_files: bool = False, db: Session = Depends(get_db), 
             "Não inclui as palavras-passe: essas ficam no Supabase (Authentication).\n"
             "Contém dados pessoais — guarde este ficheiro num local seguro e privado.\n"
         ))
+
+
+@router.get("")
+def download_backup(include_files: bool = False, db: Session = Depends(get_db), admin: models.User = Depends(require_admin)):
+    rows = _collect(db, admin)
+    now = datetime.now()
+    scope = _scope(admin)
+    spool = tempfile.SpooledTemporaryFile(max_size=50 * 1024 * 1024)
+    _write_zip(spool, rows, admin, include_files, now, scope)
     db.add(models.AuditLog(user_id=admin.id, action="backup.downloaded", entity_type="backup",
                            details={"scope": scope, "include_files": include_files, "tables": len(rows)}))
     db.commit()
@@ -148,3 +157,78 @@ def download_backup(include_files: bool = False, db: Session = Depends(get_db), 
     filename = f"domvus-copia-{now:%Y-%m-%d-%H%M}.zip"
     return StreamingResponse(spool, media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+# ---------- Restaurar (juntar só o que falta) ----------
+MAX_RESTORE_MB = 500
+
+
+def _can_restore(db: Session, user: models.User) -> bool:
+    """Restaurar mexe na plataforma inteira: só o super_admin (ou, enquanto não houver
+    nenhum super_admin, qualquer administrador)."""
+    if user.role == models.UserRole.super_admin:
+        return True
+    has_super = db.query(models.User.id).filter(models.User.role == models.UserRole.super_admin).first()
+    return user.role == models.UserRole.admin and not has_super
+
+
+@router.get("/restore/can")
+def can_restore(db: Session = Depends(get_db), admin: models.User = Depends(require_admin)):
+    return {"can_restore": _can_restore(db, admin)}
+
+
+async def _receive_zip(request: Request):
+    max_bytes = MAX_RESTORE_MB * 1024 * 1024
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        raise HTTPException(413, f"A cópia é demasiado grande. O máximo é {MAX_RESTORE_MB} MB.")
+    spool, size = tempfile.SpooledTemporaryFile(max_size=50 * 1024 * 1024), 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > max_bytes:
+            raise HTTPException(413, f"A cópia é demasiado grande. O máximo é {MAX_RESTORE_MB} MB.")
+        spool.write(chunk)
+    if size == 0:
+        raise HTTPException(400, "Não foi recebido nenhum ficheiro.")
+    spool.seek(0)
+    try:
+        return restore_service.open_backup(spool)
+    except restore_service.RestoreError as e:
+        raise HTTPException(422, str(e))
+
+
+def _snapshot(db: Session, admin: models.User):
+    """Antes de restaurar, guarda uma cópia (só dados) do estado atual no Storage privado."""
+    now = datetime.now()
+    buf = io.BytesIO()
+    _write_zip(buf, _collect(db, admin), admin, False, now, _scope(admin))
+    path = f"copias-de-seguranca/antes-de-restaurar-{now:%Y-%m-%d-%H%M%S}.zip"
+    try:
+        upload_private_file(buf.getvalue(), path, "application/zip")
+        return f"condo-documents/{path}"
+    except StorageError:
+        return None
+
+
+@router.post("/restore")
+async def restore_backup(request: Request, apply: bool = False, db: Session = Depends(get_db),
+                         admin: models.User = Depends(require_admin)):
+    """Envia o ZIP no corpo do pedido. apply=false: só analisa o que falta. apply=true:
+    insere os registos e ficheiros em falta (nunca apaga nem altera o que existe)."""
+    if not _can_restore(db, admin):
+        raise HTTPException(403, "Só o administrador principal da plataforma (super_admin) pode restaurar cópias.")
+    z = await _receive_zip(request)
+    try:
+        if not apply:
+            return restore_service.analyse(db, z)
+        snapshot = _snapshot(db, admin)
+        result = restore_service.apply(db, z)
+    except restore_service.RestoreError as e:
+        db.rollback()
+        raise HTTPException(422, str(e))
+    result["snapshot"] = snapshot
+    db.add(models.AuditLog(user_id=admin.id, action="backup.restored", entity_type="backup",
+                           details={"inserted": result["total_inserted"], "skipped": result["total_skipped"],
+                                    "files_restored": result["files"]["restored"], "snapshot": snapshot}))
+    db.commit()
+    return result

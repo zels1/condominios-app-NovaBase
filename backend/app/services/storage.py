@@ -93,6 +93,23 @@ def _upload(data: bytes, path: str, content_type: str, bucket: str, public: bool
     return url
 
 
+def restore_object(bucket: str, path: str, data: bytes, content_type: str) -> str:
+    """Repõe um ficheiro de uma cópia de segurança sem nunca substituir o que já existe.
+    Devolve "restored" ou "exists"."""
+    url, key = _config("A reposição de ficheiros")
+    _ensure_bucket(url, key, bucket, public=(bucket == PHOTO_BUCKET))
+    status, body = _request(
+        "POST", f"{url}/storage/v1/object/{bucket}/{_quote_path(path)}", key, data, content_type,
+        extra={"x-upsert": "false", "cache-control": "max-age=31536000"},
+    )
+    if status in (200, 201):
+        return "restored"
+    low = body.lower()
+    if status == 409 or b"duplicate" in low or b"already exists" in low:
+        return "exists"
+    raise StorageError(f"erro {status}: {body.decode(errors='ignore')[:150]}")
+
+
 def upload_public_file(data: bytes, path: str, content_type: str, bucket: str = PHOTO_BUCKET) -> str:
     """Envia para um bucket público e devolve o URL público (usado nas fotos das ocorrências)."""
     url = _upload(data, path, content_type, bucket, public=True)
